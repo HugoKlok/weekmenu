@@ -25,6 +25,12 @@ input.flex,textarea{flex:1;min-width:140px}
 .btn{background:#059669;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:14px;font-weight:500;cursor:pointer}
 .btn.soft{background:#ecfdf5;color:#065f46}
 .btn.ghost{background:#fff;color:#444;border:1px solid #ccc}
+.switch{position:relative;display:inline-block;width:44px;height:24px;flex:0 0 auto}
+.switch input{opacity:0;width:0;height:0}
+.switch .knob{position:absolute;cursor:pointer;inset:0;background:#d6d3d1;border-radius:99px;transition:.2s}
+.switch .knob:before{content:"";position:absolute;height:18px;width:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.switch input:checked+.knob{background:#059669}
+.switch input:checked+.knob:before{transform:translateX(20px)}
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#065f46;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;font-weight:500;box-shadow:0 4px 16px rgba(0,0,0,.3);opacity:0;transition:opacity .25s;pointer-events:none;z-index:99;max-width:88vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .btn:disabled{opacity:.5}
 .chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:500}
@@ -94,11 +100,13 @@ var S={
  tagSel:"", q:"", editRid:null, sync:load("sync",{token:"",gistId:""}), savedAt:load("savedAt",0), lastSync:load("lastSync",0), lastSyncStatus:load("lastSyncStatus",""), showAdd:false, addDraft:{name:"",time:"",tags:"",url:"",paste:"",steps:"",ingredients:[{item:"",cat:"Overig",qty:""}]},
  open:{},
  showExcluded:false, reviewRid:null, reviewDraft:{stars:0,note:""},
+ bought:load("bought",[]), hideChecked:load("hideChecked",false),
+ showGen:false, genPrompt:"", genUseStock:load("genUseStock",true),
  stockInput:{name:""}, extraInput:{name:"",cat:"Overig"}
 };
 
 function persist(noStamp){
- ["tab","menu","stock","store","extra","checked","removed","ratings","excluded","custom","nextRid","sync","savedAt"].forEach(function(k){save(k,S[k])});
+ ["tab","menu","stock","store","extra","checked","removed","ratings","excluded","custom","nextRid","sync","savedAt","bought","hideChecked","genUseStock"].forEach(function(k){save(k,S[k])});
  if(!noStamp)S.savedAt=Date.now();
  if(!noStamp)schedulePush();
 }
@@ -163,18 +171,53 @@ function rnd(a){return a[Math.floor(Math.random()*a.length)]}
 var G={veg:["Zoete aardappel","Pompoen","Bloemkool","Broccoli","Paksoi","Spitskool","Aubergine","Courgette","Wortels","Spinazie","Paprika","Snijbonen"],
 protein:["Kikkererwten","Rode linzen","Zwarte bonen","Witte bonen","Stevige tofu","Tempeh","Vleesvervangers (blokjes)","Seitan"],
 grain:["Rijst","Pasta (fusilli)","Noedels","Couscous","Quinoa","Bulgur","Aardappelen"]};
+function toggleGen(){S.showGen=!S.showGen;render()}
+function genPromptInp(el){S.genPrompt=el.value}
+function genPick(list,prompt){
+ if(prompt)for(var i=0;i<list.length;i++){var x=slug(list[i]);if(prompt.indexOf(x)>=0||x.indexOf(prompt)>=0)return list[i]}
+ return null;
+}
+function genStockPick(list){
+ var out=null;
+ S.stock.forEach(function(st){if(out)return;var si=slug(st.name);
+  list.forEach(function(x){if(out)return;var xi=slug(x);
+   if(si.length>2&&(xi.indexOf(si)>=0||si.indexOf(xi)>=0))out=x;});});
+ return out;
+}
 function generateNew(){
  var kinds=[
-  {k:"Curry met #v en #p",t:35,tg:["curry","gegenereerd"],extra:[["Kokosmelk","Blik & Glazen (conserven)"],["Curry- of kerriepoeder","Kruiden & Sauzen"],["Verse koriander","Groente & Fruit"]]},
-  {k:"Pasta met #v en #p",t:20,tg:["pasta","gegenereerd"],extra:[["Tomatenblokjes of passata","Blik & Glazen (conserven)"],["Olijfolie en Italiaanse kruiden","Kruiden & Sauzen"]]},
-  {k:"Roerbakschotel met #v en #p",t:25,tg:["wok","gegenereerd"],extra:[["Sojasaus","Kruiden & Sauzen"],["Sesamolie","Kruiden & Sauzen"],["Sesamzaad","Overig"]]},
-  {k:"Maaltijdsoep met #v en #p",t:30,tg:["soep","gegenereerd"],extra:[["Bouillonblokjes","Kruiden & Sauzen"],["Tomatenblokjes","Blik & Glazen (conserven)"],["Vers brood erbij","Brood & Bakkerij"]]},
-  {k:"Stoofpot met #v en #p",t:50,tg:["stoof","gegenereerd"],extra:[["Tomatenblokjes","Blik & Glazen (conserven)"],["Verse tijm of rozemarijn","Groente & Fruit"]]},
-  {k:"Bowl met #v, #p en #g",t:25,tg:["vers","gegenereerd"],extra:[["Tahin of hummus","Kruiden & Sauzen"],["Citroen","Groente & Fruit"]]},
-  {k:"Wraps met #v en #p",t:20,tg:["snel","gegenereerd"],extra:[["Wraps (groot)","Brood & Bakkerij"],["Plantaardige yoghurt of guacamole","Plantbased zuivel"],["Sla","Groente & Fruit"]],grain:"Wraps (groot)"},
-  {k:"Ovenschotel met #v en #p",t:45,tg:["oven","gegenereerd"],extra:[["Tomatenblokjes","Blik & Glazen (conserven)"],["Vegan geraspte kaas","Plantbased zuivel"],["Oregano","Kruiden & Sauzen"]]}
+  {k:"Curry met #v en #p",t:35,tg:["curry","gegenereerd"],
+   extra:[["Kokosmelk","Blik & Glazen (conserven)"],["Curry- of kerriepoeder","Kruiden & Sauzen"],["Verse koriander","Groente & Fruit"],["Uien","Groente & Fruit"]],
+   st:["Snipper de ui en fruit hem met de knoflook in olie.","Voeg het kerrie-/currypoeder toe en bak 1 minuut mee.","Voeg #p, #v en de kokosmelk toe; laat 15-20 min zacht pruttelen.","Breng op smaak met zout en peper, garneer met koriander."]},
+  {k:"Pasta met #v en #p",t:20,tg:["pasta","gegenereerd"],
+   extra:[["Tomatenblokjes of passata","Blik & Glazen (conserven)"],["Olijfolie en Italiaanse kruiden","Kruiden & Sauzen"],["Knoflook","Groente & Fruit"]],
+   st:["Kook de pasta (#g) beetgaar in ruim water.","Bak ondertussen #v kort aan in olijfolie met de knoflook.","Voeg #p en de tomatenblokjes toe; laat 5 minuten zacht koken.","Meng de pasta door de saus, bestrooi met Italiaanse kruiden."]},
+  {k:"Roerbakschotel met #v en #p",t:25,tg:["wok","gegenereerd"],
+   extra:[["Sojasaus","Kruiden & Sauzen"],["Sesamolie","Kruiden & Sauzen"],["Sesamzaad","Overig"]],
+   st:["Verhit de sesamolie in een wok of grote pan.","Roerbak #v 4-5 minuten knapperig.","Voeg #p en de sojasaus toe; bak nog 3 minuten mee.","Serveer met #g en sesamzaad."]},
+  {k:"Maaltijdsoep met #v en #p",t:30,tg:["soep","gegenereerd"],
+   extra:[["Bouillonblokjes","Kruiden & Sauzen"],["Tomatenblokjes","Blik & Glazen (conserven)"],["Vers brood erbij","Brood & Bakkerij"]],
+   st:["Fruit ui en knoflook aan in een soeppan.","Voeg #v, #p, de tomatenblokjes en bouillon toe; kook 15 minuten.","Pureer eventueel glad, of laat chunky.","Lepel op in kommen en serveer met vers brood."]},
+  {k:"Stoofpot met #v en #p",t:50,tg:["stoof","gegenereerd"],
+   extra:[["Tomatenblokjes","Blik & Glazen (conserven)"],["Verse tijm of rozemarijn","Groente & Fruit"],["Rode wijn of bouillon","Blik & Glazen (conserven)"]],
+   st:["Braad #p aan in een ruime pan met olie.","Voeg #v, de tomatenblokjes, kruiden en een scheut bouillon toe.","Laat 40 minuten zacht stoven; roer af en toe.","Serveer met #g."]},
+  {k:"Bowl met #v, #p en #g",t:25,tg:["vers","gegenereerd"],
+   extra:[["Tahin of hummus","Kruiden & Sauzen"],["Citroen","Groente & Fruit"]],
+   st:["Kook #g volgens de aanwijzingen en laat iets afkoelen.","Bak of verwarm #p in een pan.","Snijd #v fijn en meng met een deel rauw.","Maak een dressing van tahin en citroen en besprenkel de bowl."]},
+  {k:"Wraps met #v en #p",t:20,tg:["snel","gegenereerd"],
+   extra:[["Wraps (groot)","Brood & Bakkerij"],["Plantaardige yoghurt of guacamole","Plantbased zuivel"],["Sla","Groente & Fruit"]],grain:"Wraps (groot)",
+   st:["Verwarm de wraps in een droge pan.","Bak #p met wat kruiden; snijd #v in reepjes.","Besmeer de wraps met yoghurt/guacamole en beleg met #p, #v en sla.","Rol op en serveer direct."]},
+  {k:"Ovenschotel met #v en #p",t:45,tg:["oven","gegenereerd"],
+   extra:[["Tomatenblokjes","Blik & Glazen (conserven)"],["Vegan geraspte kaas","Plantbased zuivel"],["Oregano","Kruiden & Sauzen"]],
+   st:["Verwarm de oven voor op 200\u00b0C.","Meng #v, #p en de tomatenblokjes in een ovenschaal.","Bestrooi met geraspte kaas en oregano.","Bak 25-30 minuten goudbruin."]}
  ];
- var tpl=rnd(kinds),veg=rnd(G.veg),protein=rnd(G.protein),grain=tpl.grain||rnd(G.grain);
+ var prompt=slug(S.genPrompt||"");
+ var tpl=rnd(kinds);
+ var hintRe=[[/pasta|penne|fusilli|spaghetti|macaroni|lasagna/,"Pasta"],[/curry|kerrie|kokos/,"Curry"],[/wok|roerbak|aziatisch|thais|soja/,"Roerbakschotel"],[/soep/,"Maaltijdsoep"],[/stoof|stamppot/,"Stoofpot"],[/bowl|salade|vers/,"Bowl"],[/wrap|taco/,"Wraps"],[/oven|gratin|ovenschotel/,"Ovenschotel"]];
+ hintRe.forEach(function(hh){if(prompt&&hh[0].test(prompt)){var f=kinds.filter(function(x){return x.k.indexOf(hh[1])===0})[0];if(f)tpl=f}});
+ var veg=(prompt&&genPick(G.veg,prompt))||(S.genUseStock&&genStockPick(G.veg))||rnd(G.veg);
+ var protein=(prompt&&genPick(G.protein,prompt))||(S.genUseStock&&genStockPick(G.protein))||rnd(G.protein);
+ var grain=tpl.grain||((prompt&&genPick(G.grain,prompt))||(S.genUseStock&&genStockPick(G.grain))||rnd(G.grain));
  var veg2=rnd(G.veg.filter(function(v){return v!==veg}));
  var name=tpl.k.replace("#v",veg.toLowerCase()).replace("#p",protein.toLowerCase()).replace("#g",grain.toLowerCase());
  var ing=[[veg,"Groente & Fruit"],[veg2,"Groente & Fruit"]];
@@ -182,8 +225,24 @@ function generateNew(){
  ing.push([protein,proteinCat]);
  if(tpl.k.indexOf("#g")>=0||tpl.grain)ing.push([grain,grain==="Wraps (groot)"?"Brood & Bakkerij":normCat("Droogvoer & Pasta",grain)]);
  tpl.extra.forEach(function(e){ing.push(e)});
- S.custom.unshift({rid:uid(),name:name,time:tpl.t,tags:tpl.tg,generated:true,ingredients:ing});
+ // overige voorraad die snel op moet: max 2 extra ingrediënten
+ if(S.genUseStock){
+  var used=ing.map(function(x){return slug(x[0])});
+  S.stock.forEach(function(st){
+   if(ing.length>=9)return;
+   var sn=slug(st.name);if(sn.length<3)return;
+   var known=used.some(function(u){return u.indexOf(sn)>=0||sn.indexOf(u)>=0});
+   if(known)return;
+   var c=guessCat(st.name)||"Overig";
+   ing.push([st.name.charAt(0).toUpperCase()+st.name.slice(1),c]);
+   used.push(sn);
+  });
+ }
+ var steps=tpl.st.map(function(st,i){return (i+1)+". "+st.replace(/#v/g,veg.toLowerCase()).replace(/#p/g,protein.toLowerCase()).replace(/#g/g,grain.toLowerCase())}).join("\n");
+ S.custom.unshift({rid:uid(),name:name,time:tpl.t,tags:tpl.tg,generated:true,ingredients:ing,steps:steps});
+ S.showGen=false;S.genPrompt="";
  persist();render();
+ showToast("✨ "+name+" gegenereerd");
 }
 
 // ---------- Parser voor geplakte ingrediënten ----------
@@ -256,11 +315,25 @@ var TAG_SEED=["zomer","winter","lente","herfst","weekend","doordeweeks","snel","
 function tagRegistry(){var m={};TAG_SEED.forEach(function(t){m[slug(t)]=t});allRecipes().forEach(function(r){(r.tags||[]).forEach(function(t){m[slug(t)]=t.trim()})});return Object.keys(m).map(function(k){return m[k]}).sort(function(a,b){return a.localeCompare(b)})}
 function addTag(t){var d=S.addDraft.tags||"";var arr=d.split(",").map(function(x){return x.trim()}).filter(Boolean);if(arr.some(function(x){return slug(x)===slug(t)}))return;arr.push(t);S.addDraft.tags=arr.join(", ");var f=document.getElementById("addTags");if(f)f.value=S.addDraft.tags;render()}
 
-function unchoose(id){S.menu=S.menu.filter(function(m){return m.id!==id});persist();render()}
+function unchoose(id){S.menu=S.menu.filter(function(m){return m.id!==id});pruneBought();persist();render()}
 function toggleExclude(rid){rid=String(rid);S.excluded=S.excluded.indexOf(rid)>=0?S.excluded.filter(function(x){return x!==rid}):S.excluded.concat([rid]);persist();render()}
 function toggleOpen(rid){rid=String(rid);S.open[rid]=!S.open[rid];render()}
 function closeAll(){Object.keys(S.open).forEach(function(k){S.open[k]=false});render()}
 function toggleCheck(k){S.checked[k]=!S.checked[k];persist();render();/* checkbox herstelt zichzelf */}
+function toggleHideChecked(el){S.hideChecked=el.checked;persist();render()}
+function pruneBought(){S.bought=S.bought.filter(function(nm){return shoppingList().some(function(l){return l.item===nm})})}
+function clearChecked(){
+ var n=0;
+ Object.keys(S.checked).forEach(function(k){
+  if(!S.checked[k])return;
+  n++;
+  if(k.indexOf("extra:")===0){var id=k.slice(6);S.extra=S.extra.filter(function(e){return String(e.id)!==id})}
+  else if(S.bought.indexOf(k)<0)S.bought.push(k);
+  delete S.checked[k];
+ });
+ persist();render();
+ showToast(n?("✅ "+n+" afgevinkt(e) item(s) van de lijst gehaald"):"Niets afgevinkt om op te ruimen");
+}
 function haveAtHome(name,cat){
  S.removed.push({name:name,cat:cat||"Overig"});
  if(!S.stock.some(function(s){return slug(s.name)===slug(name)}))S.stock.push({id:uid(),name:name});
@@ -346,12 +419,12 @@ var SYNC_STATUS="";
 function setSyncStatus(t){SYNC_STATUS=t;S.lastSyncStatus=t;var e=document.getElementById("syncStatus");if(e)e.textContent=t}
 function syncOk(msg){S.lastSync=Date.now();setSyncStatus(msg);save("lastSync",S.lastSync);save("lastSyncStatus",S.lastSyncStatus)}
 function fmtSync(t){var d=new Date(t);return d.toLocaleDateString("nl-NL")+" "+d.toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})}
-function syncPayload(){return {app:"weekmenu-sync-v1",t:Date.now(),menu:S.menu,stock:S.stock,store:S.store,extra:S.extra,checked:S.checked,removed:S.removed,ratings:S.ratings,excluded:S.excluded,custom:S.custom,nextRid:S.nextRid,gistId:(S.sync&&S.sync.gistId)||""}}
+function syncPayload(){return {app:"weekmenu-sync-v1",t:Date.now(),menu:S.menu,stock:S.stock,store:S.store,extra:S.extra,checked:S.checked,removed:S.removed,ratings:S.ratings,excluded:S.excluded,custom:S.custom,nextRid:S.nextRid,bought:S.bought,gistId:(S.sync&&S.sync.gistId)||""}}
 function applyPayload(p){
  if(!p||!p.menu)return false;
  S.menu=p.menu;S.stock=p.stock||[];S.store=p.store||STORES[0];S.extra=p.extra||[];
  S.checked=p.checked||{};S.removed=p.removed||[];S.ratings=p.ratings||{};S.excluded=p.excluded||[];
- S.custom=p.custom||[];S.nextRid=p.nextRid||1000;
+ S.custom=p.custom||[];S.nextRid=p.nextRid||1000;S.bought=p.bought||[];
  if(p.gistId&&S.sync&&!S.sync.gistId)S.sync.gistId=p.gistId;
  persist(true);return true;
 }
@@ -561,7 +634,7 @@ function renderMenu(){
   var days=["ma & di","wo & do","vr, za & zo"][i]||"";
   h+='<div class="recipe chosen" style="margin-bottom:8px"><div class="rtop"><b style="cursor:pointer" onclick="toggleOpen(\''+esc(String(m.rid))+'\')">'+esc(r.name)+' <span class="muted">'+(S.open[m.rid]?"▾":"▸")+"</span></b><span>"+
      '<button class="btn ghost" style="margin-right:6px" onclick="editRecipe(\''+esc(String(m.rid))+'\')">✏️ Pas aan</button>'+
-     '<button class="btn soft" style="margin-right:6px" onclick="openReview(\''+esc(String(m.rid))+'\')">Gemaakt? Geef review</button>'+
+     '<button class="btn ghost" style="margin-right:6px" title="Als gemaakt: geef sterren en notitie" onclick="openReview(\''+esc(String(m.rid))+'\')">⭐ Gemaakt</button>'+
      '<button class="btn ghost" onclick="unchoose('+m.id+')">Verwijder</button></span></div>'+
      '<div class="meta">'+days+' · '+r.time+' min · <span class="muted">tik op de naam voor ingrediënten</span>'+healthChips(r,m.rid)+'</div>'+
      '<div class="row" style="gap:8px;align-items:center;margin:6px 0"><span class="muted">Porties (visite?):</span>'+
@@ -591,9 +664,14 @@ function renderMenu(){
  h+='<div class="card"><div class="rtop"><h2>🍽️ Recepten</h2><div>'+
     (S.excluded.length?'<button class="btn ghost" style="margin-right:6px" onclick="S.showExcluded=!S.showExcluded;render()">Afgewezen ('+S.excluded.length+')</button>':"")+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'+
-    '<button class="btn ghost" onclick="generateNew()">✨ Genereer nieuw recept</button>'+
+    '<button class="btn ghost" onclick="toggleGen()">✨ Genereer nieuw recept</button>'+
     '<button class="btn ghost" onclick="toggleAdd()">➕ Eigen recept</button></div></div></div>'+
- (Object.keys(S.open).some(function(k){return S.open[k]})?'<button class="btn ghost" style="border-radius:99px;padding:4px 12px;font-size:12px;margin-top:8px" onclick="closeAll()">Alles samenvouwen</button>':'');
+ (Object.keys(S.open).some(function(k){return S.open[k]})?'<button class="btn ghost" style="border-radius:99px;padding:4px 12px;font-size:12px;margin-top:8px" onclick="closeAll()">Alles samenvouwen</button>':'')+
+ (S.showGen?'<div style="margin-top:10px;padding:12px;border:1px dashed #059669;border-radius:12px;background:#ecfdf5">'+
+  '<h2 style="font-size:16px;margin:0 0 8px">✨ Nieuw recept genereren</h2>'+
+  '<div class="row"><input class="flex" id="genPrompt" placeholder="Waar heb je zin in? (bijv. pasta, iets Aziatisch, pompoen...)" value="'+esc(S.genPrompt)+'" oninput="S.genPrompt=this.value"></div>'+
+  '<label style="font-size:13px;display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" '+(S.genUseStock?'checked':'')+' onchange="S.genUseStock=this.checked;persist()"> Reken met mijn voorraad ('+S.stock.length+' in huis: krijgt voorrang en komt er anders bij)</label>'+
+  '<div class="row"><button class="btn" onclick="generateNew()">✨ Genereer</button><button class="btn ghost" onclick="toggleGen()">Annuleren</button></div></div>':'');
 
  if(S.showAdd){
   var d=S.addDraft;
@@ -685,19 +763,26 @@ function draftInp(input,i){S.addDraft.ingredients[i].item=input.value}
 
 function renderShopping(){
  var h="";
+ var nChecked=Object.keys(S.checked).filter(function(k){return S.checked[k]}).length;
  h+='<div class="card"><div class="row"><h2 style="margin:0">🏪 Boodschappen bij</h2><div class="row">'+
   STORES.map(function(s){return '<button class="btn '+(S.store===s?"":"ghost")+'" style="border-radius:99px;padding:6px 12px" onclick="setStore(\''+s+'\')">'+esc(s)+"</button>"}).join("")+
-  "</div></div></div>";
+  "</div>"+
+  '<div class="row" style="margin-left:auto;align-items:center;gap:8px;flex-wrap:wrap">'+
+  '<label class="switch"><input type="checkbox" '+(S.hideChecked?"checked":"")+' onchange="toggleHideChecked(this)"><span class="knob"></span></label>'+
+  '<span style="font-size:13px;white-space:nowrap">Verberg afgevinkte</span></div></div>'+
+  '<div class="row" style="margin-top:10px;flex-wrap:wrap">'+(nChecked?('<button class="btn" onclick="clearChecked()">🧹 Ruim '+nChecked+' afgevinkte op</button>'+'<span class="muted" style="font-size:12px;align-self:center">Boodschappen binnen? Hiermee haal je alles afgevinkte van de lijst (losse items worden verwijderd).</span>'):'')+
+  "</div></div>";
  h+='<div class="card"><h2>➕ Los item toevoegen (lunch, ontbijt, etc.)</h2><div class="row">'+
   '<input class="flex" placeholder="Bijv. beleg, appels, havermout..." id="exName" value="'+esc(S.extraInput.name||"")+'" oninput="S.extraInput.name=this.value;var c=document.getElementById(\'exCat\');var g=guessCat(this.value);if(this.value.trim()&&g&&g!==\'Overig\'){S.extraInput.cat=g;c.value=g}"><select id="exCat" onchange="S.extraInput.cat=this.value">'+
   CATS.map(function(c){return "<option"+(c==="Overig"?" selected":"")+">"+esc(c)+"</option>"}).join("")+"</select>"+
   '<button class="btn" onclick="addExtra()">Toevoegen</button></div>'+
   '<p class="hint">De categorie wordt automatisch herkend terwijl je typt ( Appels → Groente & Fruit, havermout → Droogvoer); zelf aanpassen kan altijd.</p></div>';
- var lines=shoppingList();
- if(lines.length===0&&S.removed.length===0&&S.extra.length===0)
+ var lines=shoppingList().filter(function(l){return S.bought.indexOf(l.item)<0});
+ lines=lines.filter(function(l){return !(S.hideChecked&&S.checked[l.item])});
+ if(lines.length===0&&S.removed.length===0&&S.extra.filter(function(it){return !(S.hideChecked&&S.checked["extra:"+it.id])}).length===0)
   h+='<p class="muted">Nog geen lijst. Kies recepten in het weekmenu en de ingrediënten verschijnen hier.</p>';
  var byCat={};lines.forEach(function(l){(byCat[l.cat]=byCat[l.cat]||[]).push(l)});
- S.extra.forEach(function(it){var c=normCat(it.cat,it.name);(byCat[c]=byCat[c]||[]).push({item:it.name,cat:c,extra:true,xid:it.id,src:[],port:2})});
+ S.extra.forEach(function(it){var c=normCat(it.cat,it.name);if(S.hideChecked&&S.checked["extra:"+it.id])return;(byCat[c]=byCat[c]||[]).push({item:it.name,cat:c,extra:true,xid:it.id,src:[],port:2})});
  CATS.concat(Object.keys(byCat).filter(function(c){return CATS.indexOf(c)<0})).forEach(function(cat){
   if(!byCat[cat])return;
   h+='<div class="card"><h3>'+esc(cat)+"</h3><ul>";
