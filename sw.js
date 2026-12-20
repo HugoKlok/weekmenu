@@ -1,5 +1,5 @@
 // Weekmenu PWA - offline cache
-var CACHE = "weekmenu-v3";
+var CACHE = "weekmenu-v4";
 var ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", function (e) {
